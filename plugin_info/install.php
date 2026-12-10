@@ -58,6 +58,7 @@ function jeeHistoGraph_update() {
 
     message::add('jeeHistoGraph', __('Mise à jour de la configuration des équipements jeeHistoGraph en cours...', __FILE__));   
     $configs = jeeHistoGraph::config();
+    $config = []; // CORRECTION: initialise la liste des clés avant sa construction dans la boucle
     foreach (eqLogic::byType('jeeHistoGraph') as $eqLogic) {
 
         $refresh = $eqLogic->getCmd('action', 'refresh');

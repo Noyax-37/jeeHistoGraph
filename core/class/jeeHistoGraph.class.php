@@ -315,7 +315,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
         $crosshair[4] = 'false';
     }
     $configExportingEnabled = $eqLogic->getConfiguration("exporting_enabled", 1) ? 'true' : 'false';
-    $eqLogic->getConfiguration("powered_by_disabled", 0) ? '' : $poweredMessage = "Powered by jeeHistoGraph v" . $eqLogic->getConfiguration("version", "inconnue") . " for " . $version . ".";
+    $eqLogic->getConfiguration("powered_by_disabled", 0) ? $poweredMessage = '' : $poweredMessage = "Powered by jeeHistoGraph v" . $eqLogic->getConfiguration("version", "inconnue") . " for " . $version . "."; // CORRECTION: affecte poweredMessage dans les deux cas
 
 
 
@@ -327,14 +327,21 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
     
         
         for ($g = 1; $g <= $nbGraphs; $g++) {
+            //initialisation des variables pour chaque graphique
+            $xAxisJS = "type: 'datetime', ordinal: false,";
+            $xAxisVisibleJS = "true";
+            $headerFormatJS = '<span>{point.key}</span><br>';
+            $dateTimeLabelFormats = "";
+            $cmdId = '';
             // Type du graphique
             $graphType = $eqLogic->getConfiguration("graph{$g}_type", 'line');
+            $finalCurveType = $graphType; // CORRECTION: évite de réutiliser le type du graphique précédent
             $alignThresholdsJS = 'true';
             $periodeHistoGraph = $eqLogic->getConfiguration("periode_histo_graph{$g}", 'global');
             $periodeVisuGraph = $eqLogic->getConfiguration("periode_visu_graph{$g}", 'all');
             $setExtremesJS = '';
-            $stackingOption = $eqLogic->getConfiguration("stacking_graph{$g}", 'null');
-            $stackingOption = ($stackingOption == 'null') ? null : $stackingOption;
+            $stackingOptionGraph = $eqLogic->getConfiguration("stacking_graph{$g}", 'null'); // CORRECTION: conserve séparément le mode d'empilement global du graphique
+            $stackingOptionGraph = ($stackingOptionGraph == 'null') ? null : $stackingOptionGraph; // CORRECTION: normalise la valeur globale sans la réécrire pendant chaque courbe
             $showLegend = $eqLogic->getConfiguration("graph{$g}_showLegend", 1) ? 'true' : 'false';
             $showTitle = $eqLogic->getConfiguration("graph{$g}_showTitle", 1);
             $titleGraph = $showTitle ? $eqLogic->getConfiguration("titleGraph{$g}", "") : '';
@@ -349,7 +356,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
             $inverted = 'false';
             $tooltipEnabled = 'true';
             $plotOptionsPieJS = '';
-
+            $xDateFormatJS = "%d %B %Y - %Hh%M";
             // couleur axe X
             $colorAxisXJS = "
                         useHTML: true,
@@ -374,6 +381,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                 $configNavigatorEnabled = 'false';
                 $configBarreEnabled = 'false';
             }
+            $navigatorJS = "enabled: {$configNavigatorEnabled}, margin: 1,";
 
             if ($configNavigatorEnabled == 'false' && $configBarreEnabled == 'false') { // si ni barre ni navigator, on force la barre invisible pour permettre le scroll
                 $configBarreEnabled = 'true';
@@ -444,6 +452,9 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                         270 => ['x1' => 1, 'y1' => 0, 'x2' => 0, 'y2' => 0],  // droite → gauche
                         315 => ['x1' => 1, 'y1' => 1, 'x2' => 0, 'y2' => 0],
                     ];
+                    if (!isset($angles[$angle])) { // CORRECTION: protège l'accès au tableau contre un angle de configuration inconnu
+                        $angle = 90; // CORRECTION: utilise l'orientation horizontale par défaut
+                    }
                     $dir = $angles[$angle];
                     
                     $plotBgCode = "{ linearGradient: { x1: {$dir['x1']}, y1: {$dir['y1']}, x2: {$dir['x2']}, y2: {$dir['y2']} }, stops: [[0, '$start'], [1, '$end']] }";
@@ -468,6 +479,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
             $actualisation = $updateEnabled;
             $endTime = null;
             $delta = 0;
+            $isSlidingPeriod = false; // CORRECTION: évite qu'une période glissante d'un graphique contamine le suivant
             switch ($periodeHistoGraph) {
                 case 'deDateAdate':
                     $dateDebutGraph = $eqLogic->getConfiguration("date_debut_histo_2dates_graph{$g}", date("Y-m-d H:i:s", time()));
@@ -598,13 +610,19 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                     log::add(__CLASS__, 'debug', "Equipment: '{$nameEqpmnt}' Graph {$g}: Using all data for start time calculation. Start time: {$startTime} End time: now ({$endTime})");
                     break;
                 default:
+                    log::add(__CLASS__, 'error', "Equipment: '{$nameEqpmnt}' Graph {$g}: Unknown period type '{$periodeHistoGraph}' for start time calculation.");
+                    $startTime = date("Y-m-d H:i:s", time() - 24 * 60 * 60);
+                    $endTime = date("Y-m-d H:i:s", time());
+                    $xAxisMinJS = strtotime($startTime) * 1000;
+                    $xAxisMaxJS = strtotime($endTime) * 1000;
+                    break;
             }
 
             $split = $eqLogic->getConfiguration("tooltip{$g}", 'regroup');
             $splitJS = 'false';
             $sharedJS = 'false';
 
-            if ($graphType != 'timeLine'){
+            if ($graphType !== 'timeline'){ // CORRECTION: utilise la casse réelle du type timeline
                 if ($split == 'sans') {
                     $tooltipEnabled = 'false';
                 } elseif ($split == 'normal') {
@@ -623,11 +641,14 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
             $cmdUpdateJS = '';
             $compareType = $eqLogic->getConfiguration("graph{$g}_compare_type", 'none');
             $compareMonth = $eqLogic->getConfiguration("graph{$g}_compare_month", date('m'));
-            if ($compareMonth == '0') {
+            if ((int)$compareMonth === 0) { // CORRECTION: traite les valeurs de configuration '0' et '00' comme le mois courant
                 $compareMonth = date('m');
             }
             $startValue = $eqLogic->getConfiguration("graph{$g}_rolling_start_month", '00');
             $monthToProcess = ($startValue == '00') ? date('m') : $startValue;
+            if (!preg_match('/^(0[1-9]|1[0-2])$/', (string)$monthToProcess)) { // CORRECTION: protège DateTime contre une valeur de mois invalide
+                $monthToProcess = date('m'); // CORRECTION: utilise le mois courant comme valeur de repli
+            }
             $date = DateTime::createFromFormat('m', $monthToProcess);
             $date->modify('+1 month');
             $rollingStartMonth = $date->format('m');
@@ -912,7 +933,12 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
             ];
 
             $listeHisto = [];
+            $colorPieJS = []; // CORRECTION: évite de réutiliser les couleurs d'un camembert précédent
             $graphTypePiePercent = false;
+            $buttonJS = 'buttons: []'; // CORRECTION: évite une variable indéfinie si aucune courbe n'est active
+            $selectedRangeSelectorButton = 0; // CORRECTION: valeur neutre pour un graphique sans courbe
+            $unite = ''; // CORRECTION: unité par défaut lorsqu'aucune commande n'est configurée
+            $axisIndex = 0; // CORRECTION: axe Y par défaut lorsqu'aucune courbe n'est active
 
             for ($i = 1; $i <= 10; $i++) {
                 $index = str_pad($i, 2, '0', STR_PAD_LEFT);
@@ -921,7 +947,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                 //$colorKey = "graph{$g}_color{$i}";
                 $curveTypeKey = "graph{$g}_curve{$i}_type";
                 $stackingOptionEnabled = $eqLogic->getConfiguration("stacking_graph{$g}_curve{$i}", 0) ? true : false;
-                $stackingOption = ($stackingOptionEnabled) ? $stackingOption : null; 
+                $stackingOption = ($stackingOptionEnabled) ? $stackingOptionGraph : null; // CORRECTION: applique le mode global à la courbe sans écraser sa source
                 $cmdGraphe = $eqLogic->getConfiguration($cmdKey);
                 $indexNom = $eqLogic->getConfiguration($nomKey);
                 
@@ -978,6 +1004,13 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                 }
                 $coef = 1;
                 $histoPie = 0;
+                //initialisation des variables pour chaque courbe
+                $histo = [];
+                $refPrec = false;
+                $limitHisto = 300;
+                $dataGroupingJS = 'enabled: false,';
+                $dataGroupingDateTimeLabelFormatsJS = '';
+
                 if (is_object($cmd)) {
                     $indexNom = empty($indexNom) ? $cmd->getName() : $indexNom;
 
@@ -997,7 +1030,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                         }
                     }
 
-                    if ($stackingOptionEnabled && (!is_null($stackingOption) || $stackingOption != 'null')) {
+                    if ($stackingOptionEnabled && $stackingOption !== null && $stackingOption !== 'null') { // CORRECTION: exclut null PHP et la chaîne 'null' avant de désactiver alignThresholds
                         $alignThresholdsJS = 'false';
                     }
 
@@ -1249,6 +1282,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                             $keys = ['all'];
                             break;
                         default:
+                            $keys = ['all']; // CORRECTION: évite une variable non définie si le regroupement est inconnu
                     }
                 } else {
                     if ($delta!=0){
@@ -1345,7 +1379,7 @@ public function toHtml($_version = 'dashboard', $eqLogic = null) {
                         foreach ($recordData as $year => $data) {
 
                             //log::add(__CLASS__, 'debug', "Equipment: '{$nameEqpmnt}' Graph {$g} i= {$i} nbSeries= {$nbSeries} year= {$year} actualisation= " . ($actualisation ? 'true' : 'false'));
-                            if ($rolling){
+                            if (isset($rolling) && $rolling){
                                 $years = $year . '.' . (substr($year,2,2) + 1);
                             } else {
                                 $years = $year;

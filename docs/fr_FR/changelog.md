@@ -13,6 +13,10 @@ Lien vers:
 
 Si vous souhaitez me payer un café par Paypal: [Offrir un café](https://www.paypal.com/donate/?hosted_button_id=JD64LAEUMUWMU)
 
+# v2.61
+- initialisation des variables qui pouvaient provoquer un warning php
+- corrections de bugs et autres fautes de frappes
+
 # v2.60
 - ajout de la possiblité de modifier l'ordre des graphiques par drag and drop dans la page de configuration du plugin
 - ajout d'une option pour désactiver les fonctions plein écran, imprimer et export (csv, xls, ...) dans le menu de chaque graphique
